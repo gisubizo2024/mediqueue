@@ -15,7 +15,7 @@ mediqueue/
 ## Recommended Technologies
 
 - UI/UX: Figma
-- Frontend: React, TypeScript, Tailwind CSS
+- Frontend: React, TypeScript, Tailwind CSS, shadcn/ui
 - Backend: Node.js, Express
 - Database: MySQL
 - ORM: Prisma (optional)
