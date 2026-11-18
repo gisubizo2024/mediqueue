@@ -37,6 +37,17 @@ npm run dev
 
 The API runs on http://localhost:4000 by default. Health check: GET /api/health
 
+### API Documentation (Swagger)
+
+Interactive API documentation and testing UI is available at:
+
+- Swagger UI: http://localhost:4000/api-docs
+- OpenAPI JSON: http://localhost:4000/api-docs.json
+
+All new endpoints must be documented with `@openapi` JSDoc comments in the route
+files so they appear in Swagger. Developers should use the Swagger UI to test
+and document API changes before merging.
+
 ### Frontend
 
 ```bash

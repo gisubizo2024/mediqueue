@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import routes from './routes';
+import { setupSwagger } from './config/swagger';
 
 export function createApp(): Application {
   const app = express();
@@ -32,6 +33,10 @@ export function createApp(): Application {
   });
 
   app.use('/api', routes);
+
+  if (env.nodeEnv !== 'test') {
+    setupSwagger(app);
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ message: 'Route not found' });
