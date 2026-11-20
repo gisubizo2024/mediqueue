@@ -1,10 +1,12 @@
 import { Router } from 'express';
 
 import healthRouter from './health.routes';
+import authRouter from './auth.routes';
 
 const router = Router();
 
 router.use('/health', healthRouter);
+router.use('/auth', authRouter);
 
 // Feature routers will be mounted here as they are implemented:
 // router.use('/auth', authRouter);
