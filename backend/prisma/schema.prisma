@@ -7,194 +7,262 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum Role {
-  PATIENT
-  RECEPTIONIST
-  DOCTOR
-  ADMIN
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model appointments {
+  id             BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  reference      String              @unique(map: "uq_appt_reference") @db.Char(10)
+  patient_id     BigInt              @db.UnsignedBigInt
+  doctor_id      BigInt              @db.UnsignedBigInt
+  service_id     BigInt              @db.UnsignedBigInt
+  slot_id        BigInt              @db.UnsignedBigInt
+  status         appointments_status @default(pending)
+  active_slot_id BigInt?             @unique(map: "uq_appt_active_slot") @db.UnsignedBigInt
+  booked_by      BigInt              @db.UnsignedBigInt
+  checked_in_at  DateTime?           @db.DateTime(0)
+  cancelled_at   DateTime?           @db.DateTime(0)
+  cancel_reason  String?             @db.VarChar(255)
+  completed_at   DateTime?           @db.DateTime(0)
+  created_at     DateTime            @default(now()) @db.DateTime(0)
+  updated_at     DateTime            @default(now()) @db.DateTime(0)
+  users          users               @relation(fields: [booked_by], references: [id], map: "fk_appt_booked_by")
+  doctors        doctors             @relation(fields: [doctor_id], references: [id], map: "fk_appt_doctor")
+  patients       patients            @relation(fields: [patient_id], references: [id], map: "fk_appt_patient")
+  services       services            @relation(fields: [service_id], references: [id], map: "fk_appt_service")
+  time_slots     time_slots          @relation(fields: [slot_id], references: [id], onUpdate: Restrict, map: "fk_appt_slot")
+  queue_entries  queue_entries[]
+
+  @@index([booked_by], map: "idx_appt_booked_by")
+  @@index([doctor_id, status], map: "idx_appt_doctor")
+  @@index([patient_id, status], map: "idx_appt_patient")
+  @@index([service_id], map: "idx_appt_service")
+  @@index([slot_id], map: "idx_appt_slot")
 }
 
-enum AccountStatus {
-  ACTIVE
-  INACTIVE
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model audit_logs {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  actor_user_id BigInt?  @db.UnsignedBigInt
+  action        String   @db.VarChar(50)
+  entity_type   String   @db.VarChar(50)
+  entity_id     BigInt?  @db.UnsignedBigInt
+  old_values    Json?
+  new_values    Json?
+  ip_address    String?  @db.VarChar(45)
+  created_at    DateTime @default(now()) @db.DateTime(0)
+  users         users?   @relation(fields: [actor_user_id], references: [id], map: "fk_audit_actor")
+
+  @@index([actor_user_id, created_at], map: "idx_audit_actor")
+  @@index([created_at], map: "idx_audit_created")
+  @@index([entity_type, entity_id], map: "idx_audit_entity")
 }
 
-enum AppointmentStatus {
-  PENDING
-  CONFIRMED
-  CANCELLED
-  COMPLETED
-  NO_SHOW
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model doctor_schedules {
+  id                BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  doctor_id         BigInt       @db.UnsignedBigInt
+  service_id        BigInt       @db.UnsignedBigInt
+  weekday           Int          @db.UnsignedTinyInt
+  start_time        DateTime     @db.Time(0)
+  end_time          DateTime     @db.Time(0)
+  slot_duration_min Int          @db.UnsignedSmallInt
+  is_active         Boolean      @default(true)
+  doctors           doctors      @relation(fields: [doctor_id], references: [id], onDelete: Cascade, map: "fk_sched_doctor")
+  services          services     @relation(fields: [service_id], references: [id], onDelete: Cascade, map: "fk_sched_service")
+  time_slots        time_slots[]
+
+  @@unique([doctor_id, service_id, weekday, start_time], map: "uq_schedule_rule")
+  @@index([service_id], map: "idx_schedule_service")
 }
 
-enum QueueStatus {
-  WAITING
-  CALLED
-  IN_SERVICE
-  COMPLETED
-  SKIPPED
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model doctor_services {
+  doctor_id  BigInt   @db.UnsignedBigInt
+  service_id BigInt   @db.UnsignedBigInt
+  doctors    doctors  @relation(fields: [doctor_id], references: [id], onDelete: Cascade, map: "fk_ds_doctor")
+  services   services @relation(fields: [service_id], references: [id], onDelete: Cascade, map: "fk_ds_service")
+
+  @@id([doctor_id, service_id])
+  @@index([service_id], map: "idx_ds_service")
 }
 
-enum VisitType {
-  BOOKED
-  WALK_IN
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model doctors {
+  id               BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id          BigInt             @unique(map: "uq_doctors_user") @db.UnsignedBigInt
+  full_name        String             @db.VarChar(120)
+  specialization   String             @db.VarChar(100)
+  is_active        Boolean            @default(true)
+  created_at       DateTime           @default(now()) @db.DateTime(0)
+  appointments     appointments[]
+  doctor_schedules doctor_schedules[]
+  doctor_services  doctor_services[]
+  users            users              @relation(fields: [user_id], references: [id], map: "fk_doctors_user")
+  queue_entries    queue_entries[]
+  time_slots       time_slots[]
+
+  @@index([is_active], map: "idx_doctors_active")
 }
 
-model User {
-  id           String        @id @default(cuid())
-  email        String        @unique
-  passwordHash String
-  firstName    String
-  lastName     String
-  phone        String?
-  role         Role          @default(PATIENT)
-  status       AccountStatus @default(ACTIVE)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model patients {
+  id            BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id       BigInt?         @unique(map: "uq_patients_user") @db.UnsignedBigInt
+  full_name     String          @db.VarChar(120)
+  phone         String?         @db.VarChar(20)
+  created_at    DateTime        @default(now()) @db.DateTime(0)
+  appointments  appointments[]
+  users         users?          @relation(fields: [user_id], references: [id], onDelete: Restrict, map: "fk_patients_user")
+  queue_entries queue_entries[]
 
-  patientAppointments Appointment[] @relation("PatientAppointments")
-  doctorProfile       Doctor?
-  auditLogs           AuditLog[]
-
-  @@index([role])
-  @@index([status])
+  @@index([phone], map: "idx_patients_phone")
 }
 
-model Service {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model queue_counters {
+  service_id  BigInt   @db.UnsignedBigInt
+  queue_date  DateTime @db.Date
+  last_number Int      @default(0) @db.UnsignedInt
+  services    services @relation(fields: [service_id], references: [id], onDelete: Cascade, map: "fk_qc_service")
 
-  doctors      Doctor[]
-  appointments Appointment[]
-  queueEntries QueueEntry[]
-
-  @@index([isActive])
+  @@id([service_id, queue_date])
 }
 
-model Doctor {
-  id                String        @id @default(cuid())
-  userId            String        @unique
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  specialization    String
-  serviceId         String?
-  service           Service?      @relation(fields: [serviceId], references: [id])
-  workingDays       String        @default("[]")
-  consultationStart String
-  consultationEnd   String
-  status            AccountStatus @default(ACTIVE)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model queue_entries {
+  id                    BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  service_id            BigInt               @db.UnsignedBigInt
+  queue_date            DateTime             @db.Date
+  queue_number          Int                  @db.UnsignedInt
+  appointment_id        BigInt?              @db.UnsignedBigInt
+  patient_id            BigInt               @db.UnsignedBigInt
+  doctor_id             BigInt?              @db.UnsignedBigInt
+  entry_type            String?              @db.VarChar(10)
+  status                queue_entries_status @default(waiting)
+  active_appointment_id BigInt?              @unique(map: "uq_queue_active_appt") @db.UnsignedBigInt
+  priority              Int                  @default(0) @db.SmallInt
+  registered_by         BigInt               @db.UnsignedBigInt
+  arrived_at            DateTime             @db.DateTime(0)
+  called_at             DateTime?            @db.DateTime(0)
+  service_started_at    DateTime?            @db.DateTime(0)
+  completed_at          DateTime?            @db.DateTime(0)
+  skipped_at            DateTime?            @db.DateTime(0)
+  appointments          appointments?        @relation(fields: [appointment_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_qe_appt")
+  doctors               doctors?             @relation(fields: [doctor_id], references: [id], map: "fk_qe_doctor")
+  patients              patients             @relation(fields: [patient_id], references: [id], map: "fk_qe_patient")
+  users                 users                @relation(fields: [registered_by], references: [id], map: "fk_qe_registered")
+  services              services             @relation(fields: [service_id], references: [id], map: "fk_qe_service")
 
-  appointments      Appointment[]
-  appointmentSlots  AppointmentSlot[]
-  queueEntries      QueueEntry[]
-
-  @@index([serviceId])
-  @@index([status])
+  @@unique([service_id, queue_date, queue_number], map: "uq_queue_number")
+  @@index([appointment_id], map: "idx_queue_appt")
+  @@index([doctor_id], map: "idx_queue_doctor")
+  @@index([service_id, queue_date, status, priority, arrived_at], map: "idx_queue_order")
+  @@index([patient_id], map: "idx_queue_patient")
+  @@index([registered_by], map: "idx_queue_registered_by")
 }
 
-model AppointmentSlot {
-  id        String   @id @default(cuid())
-  doctorId  String
-  doctor    Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  date      DateTime
-  startTime String
-  endTime   String
-  isBooked  Boolean  @default(false)
-  createdAt DateTime @default(now())
-
-  appointment Appointment?
-
-  @@unique([doctorId, date, startTime])
-  @@index([doctorId, date])
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model services {
+  id                BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  name              String             @unique(map: "uq_services_name") @db.VarChar(100)
+  description       String?            @db.VarChar(255)
+  queue_prefix      String             @unique(map: "uq_services_prefix") @db.Char(1)
+  slot_duration_min Int                @default(30) @db.UnsignedSmallInt
+  is_active         Boolean            @default(true)
+  appointments      appointments[]
+  doctor_schedules  doctor_schedules[]
+  doctor_services   doctor_services[]
+  queue_counters    queue_counters[]
+  queue_entries     queue_entries[]
+  time_slots        time_slots[]
 }
 
-model Appointment {
-  id          String            @id @default(cuid())
-  reference   String            @unique
-  patientId   String
-  patient     User              @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
-  doctorId    String
-  doctor      Doctor            @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  serviceId   String?
-  service     Service?          @relation(fields: [serviceId], references: [id])
-  slotId      String?           @unique
-  slot        AppointmentSlot?  @relation(fields: [slotId], references: [id])
-  date        DateTime
-  startTime   String
-  endTime     String
-  status      AppointmentStatus @default(PENDING)
-  notes       String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-
-  queueEntry QueueEntry?
-
-  @@index([patientId])
-  @@index([doctorId])
-  @@index([status])
-  @@index([date])
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model staff_profiles {
+  user_id   BigInt  @id @db.UnsignedBigInt
+  full_name String  @db.VarChar(120)
+  phone     String? @db.VarChar(20)
+  users     users   @relation(fields: [user_id], references: [id], onDelete: Cascade, map: "fk_staff_user")
 }
 
-model QueueEntry {
-  id            String      @id @default(cuid())
-  queueNumber   Int
-  queueDate     DateTime
-  serviceId     String
-  service       Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  doctorId      String?
-  doctor        Doctor?     @relation(fields: [doctorId], references: [id])
-  appointmentId String?     @unique
-  appointment   Appointment? @relation(fields: [appointmentId], references: [id])
-  patientName   String?
-  patientPhone  String?
-  priority      Int         @default(0)
-  visitType     VisitType   @default(BOOKED)
-  status        QueueStatus @default(WAITING)
-  calledAt      DateTime?
-  startedAt     DateTime?
-  completedAt   DateTime?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model time_slots {
+  id               BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  doctor_id        BigInt            @db.UnsignedBigInt
+  service_id       BigInt            @db.UnsignedBigInt
+  schedule_id      BigInt            @db.UnsignedBigInt
+  slot_date        DateTime          @db.Date
+  start_at         DateTime          @db.DateTime(0)
+  end_at           DateTime          @db.DateTime(0)
+  status           time_slots_status @default(open)
+  appointments     appointments[]
+  doctors          doctors           @relation(fields: [doctor_id], references: [id], map: "fk_slot_doctor")
+  doctor_schedules doctor_schedules  @relation(fields: [schedule_id], references: [id], map: "fk_slot_schedule")
+  services         services          @relation(fields: [service_id], references: [id], map: "fk_slot_service")
 
-  @@unique([serviceId, queueDate, queueNumber])
-  @@index([serviceId, queueDate])
-  @@index([status])
+  @@unique([doctor_id, start_at], map: "uq_slot_doctor_start")
+  @@index([schedule_id], map: "idx_slot_schedule")
+  @@index([service_id, slot_date, status], map: "idx_slot_service_date")
 }
 
-model OperatingHour {
-  id        String   @id @default(cuid())
-  dayOfWeek Int      @unique
-  openTime  String
-  closeTime String
-  isClosed  Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model users {
+  id                    BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  email                 String          @unique(map: "uq_users_email") @db.VarChar(255)
+  password_hash         String          @db.VarChar(255)
+  role                  users_role
+  status                users_status    @default(active)
+  must_change_password  Boolean         @default(false)
+  failed_login_attempts Int             @default(0) @db.UnsignedSmallInt
+  locked_until          DateTime?       @db.DateTime(0)
+  last_login_at         DateTime?       @db.DateTime(0)
+  created_by            BigInt?         @db.UnsignedBigInt
+  created_at            DateTime        @default(now()) @db.DateTime(0)
+  updated_at            DateTime        @default(now()) @db.DateTime(0)
+  appointments          appointments[]
+  audit_logs            audit_logs[]
+  doctors               doctors?
+  patients              patients?
+  queue_entries         queue_entries[]
+  staff_profiles        staff_profiles?
+  users                 users?          @relation("usersTousers", fields: [created_by], references: [id], map: "fk_users_created_by")
+  other_users           users[]         @relation("usersTousers")
+
+  @@index([created_by], map: "idx_users_created_by")
+  @@index([role, status], map: "idx_users_role_status")
 }
 
-model ClinicSetting {
-  id          String   @id @default(cuid())
-  key         String   @unique
-  value       String
-  description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+enum users_role {
+  patient
+  receptionist
+  doctor
+  admin
 }
 
-model AuditLog {
-  id        String   @id @default(cuid())
-  actorId   String?
-  actor     User?    @relation(fields: [actorId], references: [id])
-  action    String
-  entity    String
-  entityId  String?
-  metadata  String?
-  createdAt DateTime @default(now())
+enum users_status {
+  active
+  inactive
+}
 
-  @@index([actorId])
-  @@index([entity])
+enum appointments_status {
+  pending
+  confirmed
+  cancelled
+  completed
+  no_show
+}
+
+enum time_slots_status {
+  open
+  blocked
+}
+
+enum queue_entries_status {
+  waiting
+  called
+  in_service
+  completed
+  skipped
 }
