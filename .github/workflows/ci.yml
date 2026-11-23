@@ -1,0 +1,97 @@
+# Place at: .github/workflows/ci.yml
+# Assumes a monorepo with /frontend (React + Vite + Vitest) and /backend (Node + Express + Vitest/Supertest + MySQL).
+# Adjust folder names and npm scripts to match your repo.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      # No frontend test tool is installed yet. When the frontend dev adds Vitest and a "test" script, add:
+      # - run: npm test
+      # The build script already runs the TypeScript check (tsc -b) before vite build.
+      - run: npm run build
+
+  backend:
+    name: Backend (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password   # CI-only throwaway value, not a real secret
+          MYSQL_DATABASE: mediqueue_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      DATABASE_URL: mysql://root:ci_root_password@127.0.0.1:3306/mediqueue_test
+      JWT_SECRET: ci-only-test-secret
+      JWT_EXPIRES_IN: 1d
+      BCRYPT_SALT_ROUNDS: 4
+      CORS_ORIGIN: http://localhost:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # Lint is switched off for now: backend/package.json has a "lint" script but eslint is not installed.
+      # Turn this on after a teammate adds eslint as a devDependency.
+      # - run: npm run lint
+      - run: npx prisma generate
+      # The repo has no prisma/migrations folder yet, so CI builds the test database straight from schema.prisma.
+      # Once the team starts committing migrations, switch this to: npx prisma migrate deploy
+      - run: npx prisma db push --skip-generate
+      - run: npx vitest run --passWithNoTests
+      - run: npm run build
+
+  security:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit (high severity and above)
+        working-directory: ${{ matrix.dir }}
+        run: npm audit --audit-level=high
+        continue-on-error: true   # report only; remove once the team is ready to enforce
